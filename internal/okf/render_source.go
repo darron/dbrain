@@ -15,7 +15,7 @@ func renderSourceDocument(source sourceDoc, snapshot store.OKFExportSnapshot, op
 		Description: sourceDescription(source.Source),
 		Resource:    firstNonEmpty(source.Source.CanonicalURL, "dbrain://"+source.ConceptID),
 		Tags:        sourceTags(source.Source),
-		Generated:   generatedMetadata(opts, timestampForSource(source.Source)),
+		Generated:   generatedMetadata(opts),
 		Sources:     sourceReferences(source.Source.CanonicalURL, sourceTitle(source.Source)),
 		Fields: []Field{
 			{Name: "dbrain_concept_id", Value: source.ConceptID},

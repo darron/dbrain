@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -110,6 +111,45 @@ func TestOKFExportRejectsUnimplementedProfiles(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "only private is supported") {
 		t.Fatalf("unexpected error: %v stderr=%q stdout=%q", err, stderr.String(), stdout.String())
+	}
+}
+
+func TestOKFValidateReportsWarningsForPortableBundle(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	bundle := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bundle, "metric.md"), []byte("---\ntype: Metric\n---\nSee [details](missing.md).\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := runRootCommand(t, root, "okf", "validate", bundle)
+	for _, want := range []string{"Conformant: true", "Concepts: 1", "Warnings: 1", "missing.md"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in validation output %q", want, output)
+		}
+	}
+}
+
+func TestOKFValidateJSONReturnsErrorForInvalidBundle(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "note.md"), []byte("---\ntype: [\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := NewRootCommand()
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"--root", t.TempDir(), "--no-caffeinate", "--no-debug", "okf", "validate", dir, "--json"})
+	if err := cmd.ExecuteContext(t.Context()); err == nil {
+		t.Fatal("expected invalid bundle to return an error in JSON mode")
+	}
+	var result okf.ValidationResult
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatalf("decode validation report: %v, output %q", err, stdout.String())
+	}
+	if result.Conformant || len(result.Errors) == 0 {
+		t.Fatalf("expected a nonconformant report with a diagnostic, got %+v", result)
 	}
 }
 

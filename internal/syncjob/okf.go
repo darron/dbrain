@@ -8,6 +8,7 @@ import (
 	"github.com/darron/dbrain/internal/config"
 	"github.com/darron/dbrain/internal/okf"
 	"github.com/darron/dbrain/internal/store"
+	"github.com/darron/dbrain/internal/version"
 )
 
 func executeOKFExportStage(ctx context.Context, cfg config.Config, st *store.Store, opts stageOptions) (*OKFExportStage, error) {
@@ -15,6 +16,7 @@ func executeOKFExportStage(ctx context.Context, cfg config.Config, st *store.Sto
 	start := time.Now()
 	exportStats, err := runOKFExport(ctx, cfg, st, okf.ExportOptions{
 		Profile:            okf.ProfilePrivate,
+		DbrainVersion:      version.Current().Short,
 		IncludeItems:       true,
 		IncludeSources:     true,
 		IncludeEntities:    true,

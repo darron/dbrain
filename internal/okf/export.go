@@ -73,7 +73,18 @@ func Export(ctx context.Context, cfg config.Config, st *store.Store, opts Export
 		}
 		opts.Topics = graphs
 	}
-	bundle, err := BuildBundle(snapshot, opts)
+	previous, err := os.OpenRoot(targetAbs)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return ExportResult{}, fmt.Errorf("open previous okf bundle: %w", err)
+	}
+	if previous != nil {
+		defer func() { _ = previous.Close() }()
+	}
+	previousPaths, err := previousConceptPaths(previous)
+	if err != nil {
+		return ExportResult{}, err
+	}
+	bundle, err := buildBundle(snapshot, opts, previousPaths)
 	if err != nil {
 		return ExportResult{}, err
 	}
@@ -86,7 +97,7 @@ func Export(ctx context.Context, cfg config.Config, st *store.Store, opts Export
 		_ = os.RemoveAll(staging)
 	}()
 
-	if err := writeBundle(staging, bundle); err != nil {
+	if err := writeBundle(staging, bundle, previous); err != nil {
 		return ExportResult{}, err
 	}
 	validation, err := ValidateBundle(staging)
@@ -123,7 +134,38 @@ func exportTopicGraphs(ctx context.Context, cfg config.Config, st *store.Store) 
 	return graphs, nil
 }
 
-func writeBundle(root string, bundle Bundle) error {
+func previousConceptPaths(root *os.Root) (map[string]string, error) {
+	data, err := previousDocument(root, manifestFileName)
+	if err != nil || data == nil {
+		return nil, err
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, fmt.Errorf("read previous okf manifest: %w", err)
+	}
+	if manifest.Profile != ProfilePrivate || !isSupportedOKFVersion(manifest.OKFVersion) {
+		return nil, fmt.Errorf("previous okf manifest has unsupported profile %q or version %q", manifest.Profile, manifest.OKFVersion)
+	}
+	byID := make(map[string]string, len(manifest.Concepts))
+	owners := make(map[string]string, len(manifest.Concepts))
+	for _, concept := range manifest.Concepts {
+		if err := ValidateConceptPath(concept.Path); err != nil {
+			return nil, fmt.Errorf("previous okf manifest: %w", err)
+		}
+		key := manifestCollisionKey(concept.Path)
+		if concept.ConceptID == "" || key == "bundle.md" {
+			return nil, fmt.Errorf("previous okf manifest has invalid concept %q at %q", concept.ConceptID, concept.Path)
+		}
+		if byID[concept.ConceptID] != "" || owners[key] != "" {
+			return nil, fmt.Errorf("previous okf manifest has duplicate concept ID or path for %q at %q", concept.ConceptID, concept.Path)
+		}
+		byID[concept.ConceptID] = concept.Path
+		owners[key] = concept.ConceptID
+	}
+	return byID, nil
+}
+
+func writeBundle(root string, bundle Bundle, previous *os.Root) error {
 	for _, doc := range bundle.Documents {
 		if err := validateBundleRelPath(doc.Path); err != nil {
 			return fmt.Errorf("invalid document path %s: %w", doc.Path, err)
@@ -136,13 +178,19 @@ func writeBundle(root string, bundle Bundle) error {
 			return fmt.Errorf("create okf dir %s: %w", filepath.Dir(full), err)
 		}
 		var body string
-		if filepath.Base(full) == "index.md" {
-			body = strings.TrimRight(doc.Body, " \t\r\n") + "\n"
-			if doc.Path == "index.md" {
-				body = "---\nokf_version: \"" + OKFVersion + "\"\n---\n" + body
-			}
+		if filepath.Base(full) == "index.md" && doc.Path != "index.md" {
+			body = strings.TrimRight(projectionText(doc.Body), " \t\r\n") + "\n"
 		} else {
-			body, err = RenderDocument(doc)
+			old, err := previousDocument(previous, doc.Path)
+			if err != nil {
+				return err
+			}
+			if doc.Path == "index.md" && len(old) > 0 {
+				if err := preserveBundleLicense(root, previous, old); err != nil {
+					return err
+				}
+			}
+			body, err = regenerateDocument(doc, old)
 			if err != nil {
 				return err
 			}

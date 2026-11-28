@@ -105,7 +105,7 @@ func newOKFValidateCommand() *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "validate <dir>",
-		Short: "Validate a generated OKF bundle",
+		Short: "Check an OKF bundle for format errors and warnings",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := okf.ValidateBundle(args[0])
@@ -113,9 +113,12 @@ func newOKFValidateCommand() *cobra.Command {
 				return err
 			}
 			if jsonOut {
-				return writeJSON(cmd.OutOrStdout(), result)
+				if err := writeJSON(cmd.OutOrStdout(), result); err != nil {
+					return err
+				}
+			} else {
+				writeOKFValidationResult(cmd, result)
 			}
-			writeOKFValidationResult(cmd, result)
 			if !result.Conformant {
 				return fmt.Errorf("okf bundle is not conformant")
 			}
@@ -153,6 +156,10 @@ func writeOKFValidationResult(cmd *cobra.Command, result okf.ValidationResult) {
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Indexes: %d\n", result.Indexes)
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Broken internal links: %d\n", result.BrokenInternalLinks)
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Omitted-by-filter links: %d\n", result.OmittedByFilterLinks)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Warnings: %d\n", len(result.Warnings))
+	for _, msg := range result.Warnings {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "- %s\n", msg)
+	}
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Errors: %d\n", len(result.Errors))
 	for _, msg := range result.Errors {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "- %s\n", msg)
