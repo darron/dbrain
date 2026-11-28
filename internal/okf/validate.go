@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"path"
 	"path/filepath"
 	"strings"
@@ -64,18 +65,23 @@ func hasFrontmatter(data []byte) bool {
 }
 
 func splitMarkdownFrontmatter(data []byte) ([]byte, string, error) {
+	header, body, err := splitFrontmatterBytes(data)
+	return header, string(body), err
+}
+
+func splitFrontmatterBytes(data []byte) ([]byte, []byte, error) {
 	if !hasFrontmatter(data) {
-		return nil, "", fmt.Errorf("missing YAML frontmatter")
+		return nil, nil, fmt.Errorf("missing YAML frontmatter")
 	}
 	_, header, _ := bytes.Cut(data, []byte("\n"))
 	for rest := header; len(rest) > 0; {
 		line, next, _ := bytes.Cut(rest, []byte("\n"))
 		if bytes.Equal(bytes.TrimSuffix(line, []byte("\r")), []byte("---")) {
-			return header[:len(header)-len(rest)], string(next), nil
+			return header[:len(header)-len(rest)], next, nil
 		}
 		rest = next
 	}
-	return nil, "", fmt.Errorf("unterminated YAML frontmatter")
+	return nil, nil, fmt.Errorf("unterminated YAML frontmatter")
 }
 
 func parseMarkdownDocument(data []byte) (map[string]any, string, error) {
@@ -83,19 +89,31 @@ func parseMarkdownDocument(data []byte) (map[string]any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	var document yaml.Node
-	if err := yaml.Unmarshal(header, &document); err != nil {
-		return nil, "", fmt.Errorf("parse YAML frontmatter: %w", err)
+	mapping, err := decodeFrontmatterMapping(header)
+	if err != nil {
+		return nil, "", err
 	}
-	if len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
-		return nil, "", fmt.Errorf("YAML frontmatter must be a mapping")
-	}
-	keepTimestampSpelling(&document)
+	keepTimestampSpelling(mapping)
 	var meta map[string]any
-	if err := document.Decode(&meta); err != nil {
+	if err := mapping.Decode(&meta); err != nil {
 		return nil, "", fmt.Errorf("parse YAML frontmatter: %w", err)
 	}
 	return meta, body, nil
+}
+
+func decodeFrontmatterMapping(header []byte) (*yaml.Node, error) {
+	var document yaml.Node
+	decoder := yaml.NewDecoder(bytes.NewReader(header))
+	if err := decoder.Decode(&document); err != nil {
+		return nil, fmt.Errorf("parse YAML frontmatter: %w", err)
+	}
+	if len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("YAML frontmatter must be a mapping")
+	}
+	if err := decoder.Decode(&yaml.Node{}); err != io.EOF {
+		return nil, fmt.Errorf("YAML frontmatter must contain exactly one document")
+	}
+	return document.Content[0], nil
 }
 
 // yaml.v3 also recognizes local times without a zone. Keep the input value
@@ -114,6 +132,7 @@ var bundleMarkdown = goldmark.New(goldmark.WithExtensions(extension.Table, exten
 func (links bundleLinks) checkBody(result *ValidationResult, rel, body string) {
 	source := []byte(body)
 	doc := bundleMarkdown.Parser().Parse(text.NewReader(source))
+	var lastLogDate string
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if entering {
 			switch node := n.(type) {
@@ -121,8 +140,14 @@ func (links bundleLinks) checkBody(result *ValidationResult, rel, body string) {
 				links.check(result, rel, string(util.URLEscape(node.Destination, true)), false)
 			case *ast.Heading:
 				if node.Level == 2 && path.Base(rel) == "log.md" {
-					if _, err := time.Parse(time.DateOnly, string(node.Lines().Value(source))); err != nil {
+					date := string(node.Lines().Value(source))
+					if _, err := time.Parse(time.DateOnly, date); err != nil {
 						addValidationError(result, rel, "log headings must be dates in YYYY-MM-DD format")
+					} else {
+						if lastLogDate != "" && date > lastLogDate {
+							addValidationError(result, rel, "log dates must be ordered newest first")
+						}
+						lastLogDate = date
 					}
 				}
 			case *ast.Image:

@@ -749,7 +749,9 @@ rights for your bundle, add a `license` field to that frontmatter. Export
 preserves it on refresh. To reference a license file, use a bundle path such
 as `./LICENSE.txt`. For concepts included in the new export, refresh preserves
 verification history and extension fields. A substantive rewrite advances
-`generated.at`. The export selection still controls which concepts appear.
+`generated.at`. A concept already present in the destination keeps its bundle
+path when its underlying metadata changes. The export selection still controls
+which concepts appear.
 
 ```sh
 dbrain okf export
@@ -777,8 +779,9 @@ Notes content, and archived-media links. Treat the output like `data/` and
 Checks a local OKF directory, including portable bundles without a dbrain
 manifest and existing dbrain v0.1 and v0.2 exports. Broken links and malformed
 optional entries appear as warnings. The JSON result reports `conformant`,
-`errors`, and any `warnings`. A dbrain-generated bundle also gets manifest
-integrity checks.
+`errors`, and any `warnings`. A nonconformant bundle produces a nonzero exit
+status in both text and JSON modes. Warnings alone return success. A
+dbrain-generated bundle also gets manifest integrity checks.
 
 ```sh
 dbrain okf validate okf/current

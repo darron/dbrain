@@ -154,6 +154,51 @@ func TestMeaningfulMarkdownChanges(t *testing.T) {
 	}
 }
 
+func TestRegenerationKeepsAliasedExtensionValues(t *testing.T) {
+	t.Parallel()
+	previous := []byte(`---
+type: Item
+title: &original Original title
+x-original-title: *original
+x-source: &source {resource: a.md, title: A, x-note: retained}
+sources: [*source]
+---
+`)
+	doc := Document{
+		Path: "item.md", Type: "Item", Title: "New title",
+		Sources: []SourceReference{{Resource: "a.md", Title: "New A"}},
+	}
+	rendered, err := regenerateDocument(doc, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, _, err := parseMarkdownDocument([]byte(rendered))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := meta["sources"].([]any)[0].(map[string]any)
+	if meta["x-original-title"] != "Original title" || source["x-note"] != "retained" || source["title"] != "New A" {
+		t.Fatalf("lost or reassigned extension during refresh: %v", meta)
+	}
+}
+
+func TestRefreshKeepsReviewWithNonFiniteExtension(t *testing.T) {
+	t.Parallel()
+	previous := []byte("---\ntype: Item\ngenerated: {by: dbrain/test, at: '2026-11-20'}\nverified: {by: 'human:reviewer', at: '2026-11-21'}\nx-score: .nan\n---\nBody\n")
+	doc := Document{Path: "item.md", Type: "Item", Generated: Generated{By: "dbrain/test", At: "2026-11-28"}, Body: "Body"}
+	rendered, err := regenerateDocument(doc, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, _, err := parseMarkdownDocument([]byte(rendered))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := trustTier(meta, OKFVersion); got != "human-reviewed" {
+		t.Fatalf("unchanged content lost its review: %s", got)
+	}
+}
+
 func TestExportRepairsMalformedUTF8OnlyInMarkdownProjection(t *testing.T) {
 	t.Parallel()
 	title := "Old title \xff"

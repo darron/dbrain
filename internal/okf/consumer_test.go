@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -169,5 +170,43 @@ func TestBundleReadersResolveReplacementPath(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSearchBundleUsesCurrentConceptMetadata(t *testing.T) {
+	dir := t.TempDir()
+	writeInspectionManifest(t, dir, "2026-11-28T00:00:00Z", []ManifestConcept{{Path: "metric.md", Title: "Retired label"}})
+	body := "---\ntype: Metric\ntitle: >-\n  Updated\n  label\n---\n"
+	if err := os.WriteFile(filepath.Join(dir, "metric.md"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{"retired label": 0, "updated label": 1} {
+		results, err := SearchBundle(dir, query, 10)
+		if err != nil || len(results) != want {
+			t.Errorf("SearchBundle(%q) = %+v, %v; want %d results", query, results, err, want)
+		}
+	}
+}
+
+func TestSearchBundleMatchesDecodedYAMLAndFilename(t *testing.T) {
+	dir := t.TempDir()
+	writeInspectionManifest(t, dir, "2026-11-28T00:00:00Z", []ManifestConcept{{Path: "metric.md"}})
+	if err := os.WriteFile(filepath.Join(dir, "metric.md"), []byte("---\ntype: Reference\ndescription: \"\\x58\\x59\\x5a\"\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"xyz", "metric"} {
+		results, err := SearchBundle(dir, query, 10)
+		if err != nil || len(results) != 1 {
+			t.Errorf("SearchBundle(%q) = %+v, %v", query, results, err)
+		}
+	}
+}
+
+func TestSearchSnippetUsesCharacterOffsets(t *testing.T) {
+	// Lowercase Ⱥ is ⱥ, which occupies one more UTF-8 byte.
+	input := strings.Repeat("Ⱥ", 250) + "needle" + strings.Repeat("界", 160)
+	want := "..." + strings.Repeat("Ⱥ", 100) + "needle" + strings.Repeat("界", 140) + "..."
+	if got := snippetForQuery(input, "needle"); got != want {
+		t.Errorf("snippet = %q, want %q", got, want)
 	}
 }

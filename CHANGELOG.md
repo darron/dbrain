@@ -12,6 +12,9 @@ development date for the change set.
 - `okf validate` accepts portable bundles and reports broken links and malformed
   optional fields as warnings. OKF MCP search and lookup report trust from
   current verifications, lifecycle status, and freshness.
+- Refreshes retain existing concept paths and verification history across
+  metadata updates. Validation returns a failing exit status for invalid
+  bundles in JSON output as well as text output.
 
 ### Semantic compaction recovery (2026-11-01)
 

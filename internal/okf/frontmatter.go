@@ -37,12 +37,36 @@ func regenerateDocument(doc Document, previous []byte) (string, error) {
 		if err := mergePreviousFrontmatter(doc, mapping, body, previous); err != nil {
 			return "", fmt.Errorf("preserve frontmatter in %s: %w", doc.Path, err)
 		}
+		repairYAMLAliases(mapping, make(map[string]*yaml.Node))
 	}
 	fm, err := encodeFrontmatter(mapping)
 	if err != nil {
 		return "", fmt.Errorf("encode frontmatter %s: %w", doc.Path, err)
 	}
 	return fm + "\n" + body, nil
+}
+
+func yamlValue(node *yaml.Node) *yaml.Node {
+	if node != nil && node.Kind == yaml.AliasNode {
+		return node.Alias
+	}
+	return node
+}
+
+// YAML aliases must follow their anchors. A refresh can replace the original
+// anchored field or move it later. Emit its original value at the first use
+// in that case, so a preserved extension still denotes the same value.
+func repairYAMLAliases(node *yaml.Node, anchors map[string]*yaml.Node) {
+	if node.Anchor != "" {
+		anchors[node.Anchor] = node
+	}
+	for i, child := range node.Content {
+		if child.Kind == yaml.AliasNode && anchors[child.Value] != child.Alias {
+			child = child.Alias
+			node.Content[i] = child
+		}
+		repairYAMLAliases(child, anchors)
+	}
 }
 
 func documentFrontmatter(doc Document) (*yaml.Node, error) {

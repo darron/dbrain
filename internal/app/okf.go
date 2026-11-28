@@ -113,9 +113,12 @@ func newOKFValidateCommand() *cobra.Command {
 				return err
 			}
 			if jsonOut {
-				return writeJSON(cmd.OutOrStdout(), result)
+				if err := writeJSON(cmd.OutOrStdout(), result); err != nil {
+					return err
+				}
+			} else {
+				writeOKFValidationResult(cmd, result)
 			}
-			writeOKFValidationResult(cmd, result)
 			if !result.Conformant {
 				return fmt.Errorf("okf bundle is not conformant")
 			}

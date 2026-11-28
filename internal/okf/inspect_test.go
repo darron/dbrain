@@ -578,7 +578,10 @@ func TestValidateFrontmatterSyntaxAndLogDates(t *testing.T) {
 		{"readme.md", "---\nnull\n---", false},
 		{"note.md", "---\n- entry\n---", false},
 		{"note.md", "---\ntype: Thing\nextra: { a: 1, a: 2 }\n---", false},
+		{"note.md", "---\ntype: Thing\n--- # another YAML document\nignored: true\n---", false},
 		{"log.md", "# History\n\n## 2026-10-05\n- edited\n", true},
+		{"log.md", "# History\n\n## 2026-10-05\n- edited\n\n## 2026-10-04\n- created\n", true},
+		{"log.md", "# History\n\n## 2026-10-04\n- created\n\n## 2026-10-05\n- edited\n", false},
 		{"log.md", "# History\n\n## last Tuesday\n- edited\n", false},
 	} {
 		dir := t.TempDir()

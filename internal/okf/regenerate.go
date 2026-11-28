@@ -3,6 +3,7 @@ package okf
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path"
@@ -42,16 +43,9 @@ func mergePreviousFrontmatter(doc Document, current *yaml.Node, body string, pre
 	if err != nil {
 		return err
 	}
-	var parsed yaml.Node
-	if err := yaml.Unmarshal(header, &parsed); err != nil {
+	old, err := decodeFrontmatterMapping(header)
+	if err != nil {
 		return err
-	}
-	if len(parsed.Content) == 0 {
-		return nil
-	}
-	old := parsed.Content[0]
-	if old.Kind != yaml.MappingNode {
-		return fmt.Errorf("expected a YAML mapping")
 	}
 	// Decoding also checks duplicate keys that parsing into yaml.Node permits.
 	var checked map[string]any
@@ -73,13 +67,19 @@ func mergePreviousFrontmatter(doc Document, current *yaml.Node, body string, pre
 		return nil
 	}
 
-	keepUnownedFields(current, old, func(key string) bool {
+	if id := mappingValue(current, "dbrain_concept_id"); id != nil {
+		if priorID, exists := checked["dbrain_concept_id"]; exists && priorID != id.Value {
+			return fmt.Errorf("existing document identifies a different dbrain concept than %q", id.Value)
+		}
+	}
+	owned := func(key string) bool {
 		switch key {
 		case "type", "title", "description", "resource", "tags", "generated", "sources":
 			return true
 		}
 		return slices.ContainsFunc(doc.Fields, func(f Field) bool { return f.Name == key })
-	})
+	}
+	keepUnownedFields(current, old, owned)
 	generated, oldGenerated := mappingValue(current, "generated"), mappingValue(old, "generated")
 	keepUnownedFields(generated, oldGenerated, func(key string) bool { return key == "by" || key == "at" })
 	mergeSourceExtensions(doc.Path, mappingValue(current, "sources"), mappingValue(old, "sources"))
@@ -93,8 +93,8 @@ func mergePreviousFrontmatter(doc Document, current *yaml.Node, body string, pre
 		if err := current.Decode(&rendered); err != nil {
 			return err
 		}
-		normalizeComparableMetadata(doc.Path, rendered)
-		normalizeComparableMetadata(doc.Path, checked)
+		normalizeComparableMetadata(doc.Path, rendered, owned)
+		normalizeComparableMetadata(doc.Path, checked, owned)
 		at := mappingValue(oldGenerated, "at")
 		if at != nil && reflect.DeepEqual(rendered, checked) {
 			if _, valid := okfTimestamp(at.Value); valid {
@@ -107,8 +107,10 @@ func mergePreviousFrontmatter(doc Document, current *yaml.Node, body string, pre
 	return nil
 }
 
-func normalizeComparableMetadata(from string, meta map[string]any) {
-	delete(meta, "generated")
+func normalizeComparableMetadata(from string, meta map[string]any, owned func(string) bool) {
+	// Only fields that the export rewrites can represent a content change.
+	// Preserved annotations can even contain values unequal to themselves (NaN).
+	maps.DeleteFunc(meta, func(key string, _ any) bool { return !owned(key) || key == "generated" })
 	normalizeResource := func(fields map[string]any) {
 		if resource, ok := fields["resource"].(string); ok {
 			fields["resource"] = string(canonicalLink(from, []byte(resource)))
@@ -121,6 +123,7 @@ func normalizeComparableMetadata(from string, meta map[string]any) {
 			if key == "sources" {
 				for _, entry := range entries {
 					if fields, ok := entry.(map[string]any); ok {
+						maps.DeleteFunc(fields, func(k string, _ any) bool { return k != "resource" && k != "title" })
 						normalizeResource(fields)
 					}
 				}
@@ -130,6 +133,7 @@ func normalizeComparableMetadata(from string, meta map[string]any) {
 }
 
 func mappingSlot(mapping *yaml.Node, key string) **yaml.Node {
+	mapping = yamlValue(mapping)
 	if mapping != nil && mapping.Kind == yaml.MappingNode {
 		for i := 0; i < len(mapping.Content); i += 2 {
 			if mapping.Content[i].Value == key {
@@ -142,12 +146,13 @@ func mappingSlot(mapping *yaml.Node, key string) **yaml.Node {
 
 func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
 	if slot := mappingSlot(mapping, key); slot != nil {
-		return *slot
+		return yamlValue(*slot)
 	}
 	return nil
 }
 
 func keepUnownedFields(current, old *yaml.Node, owned func(string) bool) {
+	old = yamlValue(old)
 	if current == nil || old == nil || old.Kind != yaml.MappingNode {
 		return
 	}

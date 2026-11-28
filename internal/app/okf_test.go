@@ -130,6 +130,29 @@ func TestOKFValidateReportsWarningsForPortableBundle(t *testing.T) {
 	}
 }
 
+func TestOKFValidateJSONReturnsErrorForInvalidBundle(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "note.md"), []byte("---\ntype: [\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := NewRootCommand()
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"--root", t.TempDir(), "--no-caffeinate", "--no-debug", "okf", "validate", dir, "--json"})
+	if err := cmd.ExecuteContext(t.Context()); err == nil {
+		t.Fatal("expected invalid bundle to return an error in JSON mode")
+	}
+	var result okf.ValidationResult
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatalf("decode validation report: %v, output %q", err, stdout.String())
+	}
+	if result.Conformant || len(result.Errors) == 0 {
+		t.Fatalf("expected a nonconformant report with a diagnostic, got %+v", result)
+	}
+}
+
 func TestOKFExportRejectsNoSelectedConceptKinds(t *testing.T) {
 	t.Parallel()
 

@@ -44,8 +44,17 @@ func comparableMarkdown(from, body string) string {
 				n.Destination = canonicalLink(from, n.Destination)
 			case *ast.CodeSpan:
 				return ast.WalkSkipChildren, nil
-			case *ast.HTMLBlock, *ast.RawHTML:
-				rawHTML = true
+			case *ast.HTMLBlock:
+				// CommonMark type 2 is an HTML comment. The exporter uses
+				// these around evidence sections; they cannot style prose.
+				if n.HTMLBlockType != ast.HTMLBlockType2 {
+					rawHTML = true
+				}
+			case *ast.RawHTML:
+				first := n.Segments.At(0)
+				if !bytes.HasPrefix(first.Value(source), []byte("<!--")) {
+					rawHTML = true
+				}
 			case *ast.Text:
 				prose = append(prose, n)
 			}
