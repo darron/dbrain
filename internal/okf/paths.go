@@ -15,6 +15,11 @@ func ValidateConceptPath(rel string) error {
 	if err := validateBundleRelPath(rel); err != nil {
 		return err
 	}
+	for _, component := range strings.Split(rel, "/") {
+		if strings.HasPrefix(component, ".") {
+			return fmt.Errorf("hidden path cannot identify a concept: %s", rel)
+		}
+	}
 	base := path.Base(filepath.ToSlash(rel))
 	switch strings.ToLower(base) {
 	case "index.md", "log.md":

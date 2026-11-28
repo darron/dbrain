@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -110,6 +111,22 @@ func TestOKFExportRejectsUnimplementedProfiles(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "only private is supported") {
 		t.Fatalf("unexpected error: %v stderr=%q stdout=%q", err, stderr.String(), stdout.String())
+	}
+}
+
+func TestOKFValidateReportsWarningsForPortableBundle(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	bundle := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bundle, "metric.md"), []byte("---\ntype: Metric\n---\nSee [details](missing.md).\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := runRootCommand(t, root, "okf", "validate", bundle)
+	for _, want := range []string{"Conformant: true", "Concepts: 1", "Warnings: 1", "missing.md"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in validation output %q", want, output)
+		}
 	}
 }
 

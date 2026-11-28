@@ -92,7 +92,7 @@ func TestInspectBundleClassifiesManifestAndTraversalFailures(t *testing.T) {
 	}
 }
 
-func TestValidateBundleRetainsManifestReadAndParseErrorsWhileInspectionStaysAggregateOnly(t *testing.T) {
+func TestValidateBundleAcceptsMissingManifestButRejectsUnreadableManifest(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -115,8 +115,8 @@ func TestValidateBundleRetainsManifestReadAndParseErrorsWhileInspectionStaysAggr
 			if err != nil {
 				t.Fatalf("ValidateBundle: %v", err)
 			}
-			if validation.Conformant || len(validation.Errors) == 0 {
-				t.Fatalf("manifest failure was discarded: %+v", validation)
+			if validation.Conformant != (tc.name == "missing") || (len(validation.Errors) == 0) != (tc.name == "missing") {
+				t.Fatalf("unexpected validation result for %s manifest: %+v", tc.name, validation)
 			}
 			summary, err := InspectBundle(t.Context(), openInspectionRoot(t, dir))
 			if err != nil {
@@ -299,7 +299,7 @@ func TestInspectBundleValidatesManifestIdentity(t *testing.T) {
 	}
 }
 
-func TestValidateBundleAllowsVersionFrontmatterOnlyOnRootIndex(t *testing.T) {
+func TestValidateBundleAllowsMetadataOnlyOnRootIndex(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -354,8 +354,8 @@ func TestValidateBundleAllowsVersionFrontmatterOnlyOnRootIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ValidateBundle extra root metadata: %v", err)
 	}
-	if result.Conformant {
-		t.Fatalf("extra root index frontmatter accepted: %+v", result)
+	if !result.Conformant || result.Concepts != 0 {
+		t.Fatalf("root index metadata should not create a concept: %+v", result)
 	}
 }
 
@@ -429,7 +429,7 @@ func TestInspectBundleRejectsNamedPipeManifestWithoutBlocking(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		summary, validation, err := inspectBundleDetailed(t.Context(), root)
+		summary, validation, err := inspectBundleDetailed(t.Context(), root, true)
 		done <- result{summary: summary, validation: validation, err: err}
 	}()
 	select {
@@ -491,5 +491,128 @@ func writeInspectionManifestVersion(t *testing.T, dir, version, exportedAt strin
 	}
 	if err := os.WriteFile(filepath.Join(dir, manifestFileName), payload, 0o600); err != nil {
 		t.Fatalf("write manifest: %v", err)
+	}
+}
+
+func TestValidatePortableOKF(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		version string
+		broken  int
+	}{
+		{"0.3", 2},
+		{"0.2", 1},
+		{"", 1},
+		{"0.4", 2},
+	} {
+		t.Run("version_"+tc.version, func(t *testing.T) {
+			dir := t.TempDir()
+			rootIndex := "# Index\n"
+			if tc.version != "" {
+				rootIndex = "---\r\nokf_version: \"" + tc.version + "\"\r\ntitle: Knowledge\r\nlicense: MIT\r\nx-owner: me\r\n---\r\n# Index\r\n"
+			}
+			for rel, content := range map[string]string{
+				"index.md":       rootIndex,
+				"README.md":      "# Read me\n",
+				"AGENTS.md":      "---\nname: agent\n---",
+				".git/broken.md": "---\nbroken: [",
+				".hidden.md":     "---\nwrong root file",
+				"topic/a.md": "---\ntype: Unknown Type\nverified: {by: 'team:editors', at: 2026-10-01}\n" +
+					"executor: {resource: ../assets/run.py}\nsources: {resource: 'all queries in my project'}\n" +
+					"computation: assets/run.py\ntags: big, small\nresource: /assets/data%20set.txt\n" +
+					"parameters: {name: x, type: string}\nattester: {resource: /assets/missing.py}\n---\n" +
+					"[data][id]\n\n[id]: ../assets/data%20set.txt\n\n\u0060[code](example.md)\u0060\n" +
+					"[outside](../../private.md)\n\n[asset dir](../assets/)\n",
+				"assets/run.py":       "",
+				"assets/data set.txt": "",
+			} {
+				full := filepath.Join(dir, rel)
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := ValidateBundle(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !result.Conformant || result.Concepts != 1 || result.Indexes != 1 || result.BrokenInternalLinks != tc.broken {
+				t.Fatalf("portable bundle validation: %+v", result)
+			}
+			for _, expected := range []string{"README.md", "AGENTS.md", "missing.py"} {
+				if !strings.Contains(strings.Join(result.Warnings, "\n"), expected) {
+					t.Errorf("missing warning mentioning %s: %v", expected, result.Warnings)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateMalformedOptionalEntriesStayWarnings(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "one.md"), []byte("---\ntype: Reference\ngenerated: {at: today}\nverified: {by: 'human:someone', at: yesterday}\nsources: {title: missing}\nparameters: {type: number}\nstale_after: someday\n---"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ValidateBundle(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Conformant || result.Concepts != 1 {
+		t.Fatalf("invalid result: %+v", result)
+	}
+	for _, expected := range []string{"generated", "verified", "sources", "parameters", "stale_after"} {
+		if !strings.Contains(strings.Join(result.Warnings, "\n"), expected) {
+			t.Errorf("missing warning about %s: %v", expected, result.Warnings)
+		}
+	}
+}
+
+func TestValidateFrontmatterSyntaxAndLogDates(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		path, content string
+		valid         bool
+	}{
+		{"readme.md", "---\nnull\n---", false},
+		{"note.md", "---\n- entry\n---", false},
+		{"note.md", "---\ntype: Thing\nextra: { a: 1, a: 2 }\n---", false},
+		{"log.md", "# History\n\n## 2026-10-05\n- edited\n", true},
+		{"log.md", "# History\n\n## last Tuesday\n- edited\n", false},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, tc.path), []byte(tc.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		result, err := ValidateBundle(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Conformant != tc.valid {
+			t.Errorf("unexpected conformance for %q: %+v", tc.content, result)
+		}
+	}
+}
+
+func TestParseMarkdownDocumentKeepsTimestampSpelling(t *testing.T) {
+	meta, body, err := parseMarkdownDocument([]byte("---\r\ntype: Data\r\nstale_after: 2026-09-03 10:00:00\r\nx-owner: 2026-09-01\r\n---\r\nbody\r\n"))
+	if err != nil || meta["stale_after"] != "2026-09-03 10:00:00" || meta["x-owner"] != "2026-09-01" || body != "body\r\n" {
+		t.Fatalf("frontmatter and exact body: %#v, %q, %v", meta, body, err)
+	}
+}
+
+func TestPortableBundleSkipsEscapingSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "private.md")
+	if err := os.WriteFile(outside, []byte("---\nbad: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "external.md")); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ValidateBundle(dir)
+	if err != nil || !result.Conformant || result.Concepts != 0 {
+		t.Fatalf("portable validation should skip external symlinks: %+v, %v", result, err)
 	}
 }

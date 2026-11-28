@@ -740,13 +740,16 @@ archived.
 
 ### `dbrain okf export`
 
-Writes a deterministic private Open Knowledge Format bundle from the local
+Writes a private Open Knowledge Format bundle from the local
 SQLite brain. The default output directory is the configured `okf/current`
 projection beside the rendered vault. Export uses a lock, staging directory,
 validation, and atomic replacement before publishing the new bundle.
-New exports target OKF 0.2, declare the version on the root index, and record
-generation and source provenance in frontmatter. Validation continues to accept
-existing dbrain OKF 0.1 bundles.
+The root `index.md` declares OKF v0.3 and describes the contents. To specify
+rights for your bundle, add a `license` field to that frontmatter. Export
+preserves it on refresh. To reference a license file, use a bundle path such
+as `./LICENSE.txt`. For concepts included in the new export, refresh preserves
+verification history and extension fields. A substantive rewrite advances
+`generated.at`. The export selection still controls which concepts appear.
 
 ```sh
 dbrain okf export
@@ -771,8 +774,11 @@ Notes content, and archived-media links. Treat the output like `data/` and
 
 ### `dbrain okf validate`
 
-Validates an existing generated OKF bundle. This is a local structural check; it
-does not regenerate the bundle and does not call external reference tools.
+Checks a local OKF directory, including portable bundles without a dbrain
+manifest and existing dbrain v0.1 and v0.2 exports. Broken links and malformed
+optional entries appear as warnings. The JSON result reports `conformant`,
+`errors`, and any `warnings`. A dbrain-generated bundle also gets manifest
+integrity checks.
 
 ```sh
 dbrain okf validate okf/current

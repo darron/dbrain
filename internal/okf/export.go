@@ -86,7 +86,14 @@ func Export(ctx context.Context, cfg config.Config, st *store.Store, opts Export
 		_ = os.RemoveAll(staging)
 	}()
 
-	if err := writeBundle(staging, bundle); err != nil {
+	previous, err := os.OpenRoot(targetAbs)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return ExportResult{}, fmt.Errorf("open previous okf bundle: %w", err)
+	}
+	if previous != nil {
+		defer func() { _ = previous.Close() }()
+	}
+	if err := writeBundle(staging, bundle, previous); err != nil {
 		return ExportResult{}, err
 	}
 	validation, err := ValidateBundle(staging)
@@ -123,7 +130,7 @@ func exportTopicGraphs(ctx context.Context, cfg config.Config, st *store.Store) 
 	return graphs, nil
 }
 
-func writeBundle(root string, bundle Bundle) error {
+func writeBundle(root string, bundle Bundle, previous *os.Root) error {
 	for _, doc := range bundle.Documents {
 		if err := validateBundleRelPath(doc.Path); err != nil {
 			return fmt.Errorf("invalid document path %s: %w", doc.Path, err)
@@ -136,13 +143,19 @@ func writeBundle(root string, bundle Bundle) error {
 			return fmt.Errorf("create okf dir %s: %w", filepath.Dir(full), err)
 		}
 		var body string
-		if filepath.Base(full) == "index.md" {
-			body = strings.TrimRight(doc.Body, " \t\r\n") + "\n"
-			if doc.Path == "index.md" {
-				body = "---\nokf_version: \"" + OKFVersion + "\"\n---\n" + body
-			}
+		if filepath.Base(full) == "index.md" && doc.Path != "index.md" {
+			body = strings.TrimRight(projectionText(doc.Body), " \t\r\n") + "\n"
 		} else {
-			body, err = RenderDocument(doc)
+			old, err := previousDocument(previous, doc.Path)
+			if err != nil {
+				return err
+			}
+			if doc.Path == "index.md" && len(old) > 0 {
+				if err := preserveBundleLicense(root, previous, old); err != nil {
+					return err
+				}
+			}
+			body, err = regenerateDocument(doc, old)
 			if err != nil {
 				return err
 			}

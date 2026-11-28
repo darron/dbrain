@@ -73,7 +73,6 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 	conceptIDBySourceKey := map[string]string{}
 	sourceConceptByID := map[int64]string{}
 	itemConceptByID := map[int64]string{}
-	timestampBySourceKey := map[string]string{}
 
 	for _, item := range items {
 		if err := addManifestConcept(&manifest, ManifestConcept{
@@ -90,7 +89,6 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 		}
 		itemConceptByID[item.Item.ID] = item.ConceptID
 		conceptIDBySourceKey[item.Item.SourceKey] = item.ConceptID
-		timestampBySourceKey[item.Item.SourceKey] = timestampForItem(item.Item)
 	}
 	for _, source := range sources {
 		if err := addManifestConcept(&manifest, ManifestConcept{
@@ -107,7 +105,6 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 		}
 		sourceConceptByID[source.Source.ID] = source.ConceptID
 		conceptIDBySourceKey[source.Source.SourceKey] = source.ConceptID
-		timestampBySourceKey[source.Source.SourceKey] = timestampForSource(source.Source)
 	}
 	for _, entity := range entities {
 		if err := addManifestConcept(&manifest, ManifestConcept{
@@ -156,7 +153,7 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 		docs = append(docs, doc)
 	}
 	for _, entity := range entities {
-		doc, omitted, err := renderEntityDocument(entity, normalized, pathByConceptID, conceptIDBySourceKey, timestampBySourceKey)
+		doc, omitted, err := renderEntityDocument(entity, normalized, pathByConceptID, conceptIDBySourceKey)
 		if err != nil {
 			return Bundle{}, err
 		}
@@ -164,7 +161,7 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 		docs = append(docs, doc)
 	}
 	for _, topic := range topicDocs {
-		doc, omitted, err := renderTopicDocument(topic, normalized, pathByConceptID, conceptIDBySourceKey, timestampBySourceKey)
+		doc, omitted, err := renderTopicDocument(topic, normalized, pathByConceptID, conceptIDBySourceKey)
 		if err != nil {
 			return Bundle{}, err
 		}
@@ -234,7 +231,7 @@ func bundleMetadataDocument(opts ExportOptions) Document {
 		Type:        "Bundle Metadata",
 		Title:       "dbrain OKF Bundle",
 		Description: "Metadata for a generated dbrain OKF export.",
-		Generated:   generatedMetadata(opts, opts.Now.UTC().Format(time.RFC3339)),
+		Generated:   generatedMetadata(opts),
 		Fields: []Field{
 			{Name: "okf_version", Value: OKFVersion},
 			{Name: "okf_profile", Value: opts.Profile},
@@ -245,12 +242,12 @@ func bundleMetadataDocument(opts ExportOptions) Document {
 	}
 }
 
-func generatedMetadata(opts ExportOptions, at string) Generated {
+func generatedMetadata(opts ExportOptions) Generated {
 	version := strings.TrimSpace(opts.DbrainVersion)
 	if version == "" {
 		version = "unknown"
 	}
-	return Generated{By: "dbrain/" + version, At: strings.TrimSpace(at)}
+	return Generated{By: "dbrain/" + version, At: opts.Now.UTC().Format(time.RFC3339Nano)}
 }
 
 func itemTitle(item model.Item) string {

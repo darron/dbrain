@@ -5,6 +5,14 @@ development date for the change set.
 
 ## Recent Improvements
 
+### Open Knowledge Format v0.3 (2026-11-28)
+
+- Private exports now publish v0.3 bundle metadata and preserve custom
+  frontmatter on refresh. Existing v0.1 and v0.2 dbrain bundles remain readable.
+- `okf validate` accepts portable bundles and reports broken links and malformed
+  optional fields as warnings. OKF MCP search and lookup report trust from
+  current verifications, lifecycle status, and freshness.
+
 ### Semantic compaction recovery (2026-11-01)
 
 - **Segment demotion**: Allow compaction to publish a root containing only

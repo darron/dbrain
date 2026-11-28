@@ -1440,7 +1440,7 @@ client configuration, importer contract, logging behavior, and skill setup.
 
 ## Open Knowledge Format
 
-`dbrain okf export` writes a deterministic private Open Knowledge Format bundle
+`dbrain okf export` writes a private Open Knowledge Format v0.3 bundle
 under the configured OKF directory, defaulting to `okf/current` beside the
 rendered vault. The bundle is regenerated through a staging directory, validated,
 and atomically swapped into place.
