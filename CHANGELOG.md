@@ -5,6 +5,11 @@ development date for the change set.
 
 ## Recent Improvements
 
+### Tailscale compression dependency update (2026-12-19)
+
+- **Remote service**: Updated the compression library used by Tailscale to
+  `klauspost/compress` 1.20.2.
+
 ### Web sanitizer dependency update (2026-12-19)
 
 - **Embedded web UI**: Updated DOMPurify to 3.5.0 and regenerated the bundled assets.
