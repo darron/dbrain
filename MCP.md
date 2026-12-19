@@ -229,11 +229,21 @@ Knowledge Format bundle. Normal research should stay DB-first with
 
 `dbrain_okf_search` searches concepts from the configured OKF directory and
 returns concept path, OKF type, title, description, dbrain concept id, source
-key, source type, and a small snippet. An empty query lists top bundle concepts.
+key, source type, and a small snippet. An empty query lists bundle concepts in
+path order.
 
 `dbrain_okf_get` reads one OKF concept by bundle path, `dbrain_concept_id`, or
 `dbrain_source_key`. It returns parsed concept metadata and capped body text;
 set `include_markdown=true` only when the full rendered Markdown shape matters.
+Extension values that JSON cannot represent, such as a mapping with numeric
+keys, are returned as YAML text in the parsed metadata.
+
+Both tools report `trust_tier`, `status`, and `freshness` for the file they
+read. A human review counts only when it covers the current content. A current
+team or process verification yields `machine-confirmed`. For a deprecated
+concept, `superseded_by` carries the author's reference. When its replacement
+exists in the bundle, pass the returned `replacement_path` to `dbrain_okf_get`.
+Search includes deprecated concepts, and direct lookup returns the requested file.
 
 These MCP tools are read-only and do not regenerate, validate, or export the
 bundle. Refresh it with `dbrain okf export`, `sync all --okf-export`, or

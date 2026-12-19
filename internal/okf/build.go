@@ -1,6 +1,7 @@
 package okf
 
 import (
+	"cmp"
 	"fmt"
 	"sort"
 	"strings"
@@ -11,6 +12,12 @@ import (
 )
 
 func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, error) {
+	return buildBundle(snapshot, opts, nil)
+}
+
+// A surviving concept keeps its original address so links and relative extension
+// values remain valid even when hydration changes its suggested filename.
+func buildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions, previousPaths map[string]string) (Bundle, error) {
 	normalized := normalizeExportOptions(opts)
 	items := make([]itemDoc, 0, len(snapshot.Items))
 	sources := make([]sourceDoc, 0, len(snapshot.Sources))
@@ -21,22 +28,26 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 		if !normalized.IncludeItems {
 			continue
 		}
-		items = append(items, itemDoc{Item: item, Path: ItemPath(item), ConceptID: ItemConceptID(item)})
+		id := ItemConceptID(item)
+		items = append(items, itemDoc{Item: item, Path: cmp.Or(previousPaths[id], ItemPath(item)), ConceptID: id})
 	}
 	for _, source := range snapshot.Sources {
 		if !normalized.IncludeSources {
 			continue
 		}
-		sources = append(sources, sourceDoc{Source: source, Path: SourcePath(source), ConceptID: SourceConceptID(source)})
+		id := SourceConceptID(source)
+		sources = append(sources, sourceDoc{Source: source, Path: cmp.Or(previousPaths[id], SourcePath(source)), ConceptID: id})
 	}
 	if normalized.IncludeEntities {
 		for _, entity := range normalized.Entities {
-			entities = append(entities, entityDoc{Entity: entity, Path: EntityPath(string(entity.Kind), entity.Key), ConceptID: EntityConceptID(string(entity.Kind), entity.Key)})
+			id := EntityConceptID(string(entity.Kind), entity.Key)
+			entities = append(entities, entityDoc{Entity: entity, Path: cmp.Or(previousPaths[id], EntityPath(string(entity.Kind), entity.Key)), ConceptID: id})
 		}
 	}
 	if normalized.IncludeTopics {
 		for _, topic := range normalized.Topics {
-			topicDocs = append(topicDocs, topicDoc{Topic: topic, Path: TopicPath(topic.Topic), ConceptID: TopicConceptID(topic.Topic)})
+			id := TopicConceptID(topic.Topic)
+			topicDocs = append(topicDocs, topicDoc{Topic: topic, Path: cmp.Or(previousPaths[id], TopicPath(topic.Topic)), ConceptID: id})
 		}
 	}
 	sort.Slice(items, func(i, j int) bool {
@@ -70,10 +81,13 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 		ExportedAt: normalized.Now.UTC().Format(time.RFC3339),
 	}
 	pathByConceptID := map[string]string{}
+	owners := make(map[string]string, len(previousPaths))
+	for id, rel := range previousPaths {
+		owners[manifestCollisionKey(rel)] = id
+	}
 	conceptIDBySourceKey := map[string]string{}
 	sourceConceptByID := map[int64]string{}
 	itemConceptByID := map[int64]string{}
-	timestampBySourceKey := map[string]string{}
 
 	for _, item := range items {
 		if err := addManifestConcept(&manifest, ManifestConcept{
@@ -85,12 +99,11 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 			Kind:        "item",
 			SourceKey:   item.Item.SourceKey,
 			SourceType:  item.Item.SourceType,
-		}, pathByConceptID); err != nil {
+		}, pathByConceptID, owners); err != nil {
 			return Bundle{}, err
 		}
 		itemConceptByID[item.Item.ID] = item.ConceptID
 		conceptIDBySourceKey[item.Item.SourceKey] = item.ConceptID
-		timestampBySourceKey[item.Item.SourceKey] = timestampForItem(item.Item)
 	}
 	for _, source := range sources {
 		if err := addManifestConcept(&manifest, ManifestConcept{
@@ -102,12 +115,11 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 			Kind:        "source",
 			SourceKey:   source.Source.SourceKey,
 			SourceType:  source.Source.SourceType,
-		}, pathByConceptID); err != nil {
+		}, pathByConceptID, owners); err != nil {
 			return Bundle{}, err
 		}
 		sourceConceptByID[source.Source.ID] = source.ConceptID
 		conceptIDBySourceKey[source.Source.SourceKey] = source.ConceptID
-		timestampBySourceKey[source.Source.SourceKey] = timestampForSource(source.Source)
 	}
 	for _, entity := range entities {
 		if err := addManifestConcept(&manifest, ManifestConcept{
@@ -119,7 +131,7 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 			Kind:        "entity",
 			SourceKey:   entity.Entity.Key,
 			SourceType:  string(entity.Entity.Kind),
-		}, pathByConceptID); err != nil {
+		}, pathByConceptID, owners); err != nil {
 			return Bundle{}, err
 		}
 	}
@@ -133,7 +145,7 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 			Kind:        "topic",
 			SourceKey:   topic.Topic.Topic,
 			SourceType:  "topic",
-		}, pathByConceptID); err != nil {
+		}, pathByConceptID, owners); err != nil {
 			return Bundle{}, err
 		}
 	}
@@ -156,7 +168,7 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 		docs = append(docs, doc)
 	}
 	for _, entity := range entities {
-		doc, omitted, err := renderEntityDocument(entity, normalized, pathByConceptID, conceptIDBySourceKey, timestampBySourceKey)
+		doc, omitted, err := renderEntityDocument(entity, normalized, pathByConceptID, conceptIDBySourceKey)
 		if err != nil {
 			return Bundle{}, err
 		}
@@ -164,7 +176,7 @@ func BuildBundle(snapshot store.OKFExportSnapshot, opts ExportOptions) (Bundle, 
 		docs = append(docs, doc)
 	}
 	for _, topic := range topicDocs {
-		doc, omitted, err := renderTopicDocument(topic, normalized, pathByConceptID, conceptIDBySourceKey, timestampBySourceKey)
+		doc, omitted, err := renderTopicDocument(topic, normalized, pathByConceptID, conceptIDBySourceKey)
 		if err != nil {
 			return Bundle{}, err
 		}
@@ -209,16 +221,18 @@ func normalizeExportOptions(opts ExportOptions) ExportOptions {
 	return opts
 }
 
-func addManifestConcept(manifest *Manifest, concept ManifestConcept, pathByConceptID map[string]string) error {
+func addManifestConcept(manifest *Manifest, concept ManifestConcept, pathByConceptID, owners map[string]string) error {
 	if err := ValidateConceptPath(concept.Path); err != nil {
 		return fmt.Errorf("invalid concept path for %s: %w", concept.ConceptID, err)
 	}
 	key := manifestCollisionKey(concept.Path)
-	for _, existing := range manifest.Concepts {
-		if manifestCollisionKey(existing.Path) == key {
-			return fmt.Errorf("duplicate okf output path %s for %s and %s", concept.Path, existing.ConceptID, concept.ConceptID)
-		}
+	if owner, exists := owners[key]; exists && owner != concept.ConceptID {
+		return fmt.Errorf("duplicate okf output path %s for %s and %s", concept.Path, owner, concept.ConceptID)
 	}
+	if _, exists := pathByConceptID[concept.ConceptID]; exists {
+		return fmt.Errorf("duplicate okf concept ID %s", concept.ConceptID)
+	}
+	owners[key] = concept.ConceptID
 	manifest.Concepts = append(manifest.Concepts, concept)
 	pathByConceptID[concept.ConceptID] = concept.Path
 	return nil
@@ -234,7 +248,7 @@ func bundleMetadataDocument(opts ExportOptions) Document {
 		Type:        "Bundle Metadata",
 		Title:       "dbrain OKF Bundle",
 		Description: "Metadata for a generated dbrain OKF export.",
-		Generated:   generatedMetadata(opts, opts.Now.UTC().Format(time.RFC3339)),
+		Generated:   generatedMetadata(opts),
 		Fields: []Field{
 			{Name: "okf_version", Value: OKFVersion},
 			{Name: "okf_profile", Value: opts.Profile},
@@ -245,12 +259,12 @@ func bundleMetadataDocument(opts ExportOptions) Document {
 	}
 }
 
-func generatedMetadata(opts ExportOptions, at string) Generated {
+func generatedMetadata(opts ExportOptions) Generated {
 	version := strings.TrimSpace(opts.DbrainVersion)
 	if version == "" {
 		version = "unknown"
 	}
-	return Generated{By: "dbrain/" + version, At: strings.TrimSpace(at)}
+	return Generated{By: "dbrain/" + version, At: opts.Now.UTC().Format(time.RFC3339Nano)}
 }
 
 func itemTitle(item model.Item) string {
