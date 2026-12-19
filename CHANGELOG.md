@@ -5,6 +5,10 @@ development date for the change set.
 
 ## Recent Improvements
 
+### Web sanitizer dependency update (2026-12-19)
+
+- **Embedded web UI**: Updated DOMPurify to 3.5.0 and regenerated the bundled assets.
+
 ### Web build dependency update (2026-12-19)
 
 - **Embedded web UI**: Updated Vite to 8.4.4 and regenerated the bundled assets.
