@@ -44,7 +44,15 @@ func indexDocuments(docs []Document) []Document {
 		if dir != "" {
 			indexPath = path.Join(dir, "index.md")
 		}
-		indexes = append(indexes, Document{Path: indexPath, Body: body})
+		index := Document{Path: indexPath, Body: body}
+		if dir == "" {
+			index.Fields = []Field{
+				{Name: "okf_version", Value: OKFVersion},
+				{Name: "title", Value: "dbrain knowledge bundle"},
+				{Name: "description", Value: "Use this private bundle to find saved items, linked sources, and evidence from the local dbrain collection."},
+			}
+		}
+		indexes = append(indexes, index)
 	}
 	return indexes
 }
