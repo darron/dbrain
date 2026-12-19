@@ -5,6 +5,10 @@ development date for the change set.
 
 ## Recent Improvements
 
+### Web build dependency update (2026-12-19)
+
+- **Embedded web UI**: Updated Vite to 8.4.4 and regenerated the bundled assets.
+
 ### Open Knowledge Format v0.3 (2026-11-28)
 
 - Private exports now publish v0.3 bundle metadata and preserve custom
