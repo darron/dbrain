@@ -1551,6 +1551,9 @@ func TestRunExecutesOKFExportAfterArchiveWhenEnabled(t *testing.T) {
 		if cfg.OKFDir == "" {
 			t.Fatal("expected configured OKF dir")
 		}
+		if opts.DbrainVersion == "" {
+			t.Fatal("sync export missing dbrain producer version")
+		}
 		if opts.Profile != okf.ProfilePrivate || !opts.IncludeItems || !opts.IncludeSources || !opts.IncludeEntities || !opts.IncludeTopics || !opts.IncludeRaw || opts.MediaPublicBaseURL != "https://cdn.example.com" || opts.MediaProxyBaseURL != "https://dbrain.example.test" {
 			t.Fatalf("unexpected OKF export options: %+v", opts)
 		}

@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	OKFVersion       = "0.2"
+	OKFVersion       = "0.3"
 	legacyOKFVersion = "0.1"
 	ProfilePrivate   = "private"
 
@@ -57,6 +57,7 @@ type ValidationResult struct {
 	BrokenInternalLinks  int                  `json:"broken_internal_links"`
 	OmittedByFilterLinks int                  `json:"omitted_by_filter_links"`
 	Errors               []string             `json:"errors"`
+	Warnings             []string             `json:"warnings,omitempty"`
 	Documents            []ValidationDocument `json:"documents,omitempty"`
 }
 
@@ -128,6 +129,7 @@ type Bundle struct {
 }
 
 type SearchResult struct {
+	ConceptSignals
 	Path        string `json:"path"`
 	Type        string `json:"type"`
 	Title       string `json:"title"`
@@ -139,6 +141,7 @@ type SearchResult struct {
 }
 
 type Concept struct {
+	ConceptSignals
 	Path        string         `json:"path"`
 	Type        string         `json:"type"`
 	Title       string         `json:"title"`

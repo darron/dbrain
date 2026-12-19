@@ -3,9 +3,11 @@ package mcpserver
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/darron/dbrain/internal/okf"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -48,6 +50,12 @@ func (s *Server) toolOKFGet(raw json.RawMessage) (map[string]interface{}, error)
 	if err != nil {
 		return nil, err
 	}
+	for field, value := range concept.Frontmatter {
+		concept.Frontmatter[field], err = okfJSONValue(value)
+		if err != nil {
+			return nil, fmt.Errorf("encode OKF frontmatter field %s: %w", field, err)
+		}
+	}
 	body, bodyTruncated := truncateOKFMCPText(concept.Body, maxChars)
 	markdown := ""
 	markdownTruncated := false
@@ -65,6 +73,41 @@ func (s *Server) toolOKFGet(raw json.RawMessage) (map[string]interface{}, error)
 		"concept":            concept,
 	}
 	return toolOKResult(formatOKFConcept(concept, bodyTruncated, markdownTruncated), payload), nil
+}
+
+// YAML permits non-string mapping keys and non-finite floats. Represent just
+// those values as YAML text, retaining JSON types elsewhere in the document.
+func okfJSONValue(value any) (any, error) {
+	switch v := value.(type) {
+	case map[string]any:
+		for k, element := range v {
+			jsonValue, err := okfJSONValue(element)
+			if err != nil {
+				return nil, err
+			}
+			v[k] = jsonValue
+		}
+		return v, nil
+	case []any:
+		for i, element := range v {
+			jsonValue, err := okfJSONValue(element)
+			if err != nil {
+				return nil, err
+			}
+			v[i] = jsonValue
+		}
+		return v, nil
+	case float64:
+		if !math.IsNaN(v) && !math.IsInf(v, 0) {
+			return v, nil
+		}
+	case map[any]any:
+		// A YAML mapping with non-string keys has no JSON object representation.
+	default:
+		return value, nil
+	}
+	encoded, err := yaml.Marshal(value)
+	return strings.TrimSpace(string(encoded)), err
 }
 
 func boundedOKFMaxChars(value int) int {
@@ -101,6 +144,8 @@ func formatOKFSearchResults(bundlePath, query string, results []okf.SearchResult
 		if strings.TrimSpace(result.SourceKey) != "" {
 			_, _ = fmt.Fprintf(&b, " source_key=%s", result.SourceKey)
 		}
+		b.WriteString("\n  ")
+		b.WriteString(formatOKFSignals(result.ConceptSignals))
 		b.WriteString("\n")
 		if strings.TrimSpace(result.Snippet) != "" {
 			_, _ = fmt.Fprintf(&b, "  %s\n", result.Snippet)
@@ -117,6 +162,8 @@ func formatOKFConcept(concept okf.Concept, bodyTruncated, markdownTruncated bool
 	if strings.TrimSpace(concept.SourceKey) != "" {
 		_, _ = fmt.Fprintf(&b, "Source key: %s\n", concept.SourceKey)
 	}
+	b.WriteString(formatOKFSignals(concept.ConceptSignals))
+	b.WriteString("\n")
 	if strings.TrimSpace(concept.Description) != "" {
 		_, _ = fmt.Fprintf(&b, "\n%s\n", concept.Description)
 	}
@@ -131,4 +178,16 @@ func formatOKFConcept(concept okf.Concept, bodyTruncated, markdownTruncated bool
 		b.WriteString("\nMarkdown was truncated in structured output.\n")
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func formatOKFSignals(signals okf.ConceptSignals) string {
+	text := fmt.Sprintf("Trust %s · Status %s · Freshness %s", signals.TrustTier, signals.Status, signals.Freshness)
+	if signals.SupersededBy != "" {
+		replacement := signals.ReplacementPath
+		if replacement == "" {
+			replacement = signals.SupersededBy
+		}
+		text += " · Superseded by " + replacement
+	}
+	return text
 }

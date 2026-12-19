@@ -2,7 +2,6 @@ package okf
 
 import (
 	"fmt"
-	"net/url"
 	"path"
 	"path/filepath"
 	"strings"
@@ -41,26 +40,4 @@ func escapeMarkdownLinkDestination(value string) string {
 	value = strings.ReplaceAll(value, "\r", "")
 	value = strings.ReplaceAll(value, ">", "%3E")
 	return value
-}
-
-func isExternalDestination(dest string) bool {
-	dest = strings.TrimSpace(dest)
-	if dest == "" || strings.HasPrefix(dest, "#") {
-		return true
-	}
-	if strings.HasPrefix(dest, "<") && strings.HasSuffix(dest, ">") {
-		dest = strings.TrimSuffix(strings.TrimPrefix(dest, "<"), ">")
-	}
-	parsed, err := url.Parse(dest)
-	if err == nil && parsed.Scheme != "" {
-		return true
-	}
-	return strings.HasPrefix(dest, "mailto:")
-}
-
-func stripLinkFragment(dest string) string {
-	if i := strings.Index(dest, "#"); i >= 0 {
-		return dest[:i]
-	}
-	return dest
 }

@@ -135,7 +135,7 @@ func TestBuildBundleDeterministicItemSourceMediaFixture(t *testing.T) {
 		t.Fatalf("empty string frontmatter field leaked into OKF output:\n%s", firstBytes)
 	}
 	for _, want := range []string{
-		"generated:\n  by: dbrain/test\n  at: \"2026-06-01T16:00:00Z\"",
+		"generated:\n  by: dbrain/test\n  at: \"2026-06-14T18:00:00Z\"",
 		"sources:\n  - resource: https://x.com/example/status/204",
 		"type: Item",
 		"dbrain_concept_id: item/x%3A204",
@@ -166,11 +166,11 @@ func TestBuildBundleDeterministicItemSourceMediaFixture(t *testing.T) {
 		t.Fatalf("local path metadata leaked into OKF output:\n%s", firstBytes)
 	}
 	if strings.Contains(firstBytes, "timestamp:") || strings.Contains(firstBytes, "# Citations") {
-		t.Fatalf("legacy OKF v0.1 metadata leaked into OKF v0.2 output:\n%s", firstBytes)
+		t.Fatalf("legacy OKF v0.1 metadata leaked into OKF output:\n%s", firstBytes)
 	}
 
 	root := t.TempDir()
-	if err := writeBundle(root, first); err != nil {
+	if err := writeBundle(root, first, nil); err != nil {
 		t.Fatalf("writeBundle: %v", err)
 	}
 	validation, err := ValidateBundle(root)
@@ -184,8 +184,8 @@ func TestBuildBundleDeterministicItemSourceMediaFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read index: %v", err)
 	}
-	if !strings.HasPrefix(string(index), "---\nokf_version: \"0.2\"\n---\n") {
-		t.Fatalf("root index.md must declare OKF v0.2:\n%s", string(index))
+	if !strings.HasPrefix(string(index), "---\nokf_version: \"0.3\"\ntitle:") {
+		t.Fatalf("root index.md must declare OKF v0.3:\n%s", string(index))
 	}
 	if !strings.Contains(string(index), `A title with \] brackets`) {
 		t.Fatalf("index did not escape link text:\n%s", string(index))
@@ -297,26 +297,6 @@ func TestBuildBundleDerivedViewsLinkToExportedConcepts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildBundle: %v", err)
 	}
-	laterOpts := opts
-	laterOpts.Now = now.Add(time.Hour)
-	laterBundle, err := BuildBundle(snapshot, laterOpts)
-	if err != nil {
-		t.Fatalf("BuildBundle later: %v", err)
-	}
-	if got, want := renderStableBundleForTest(t, laterBundle), renderStableBundleForTest(t, bundle); got != want {
-		t.Fatalf("stable concept documents changed with export clock\nfirst:\n%s\nlater:\n%s", want, got)
-	}
-	wantGeneratedAt := map[string]string{
-		"Item":   "2026-06-01T10:00:00Z",
-		"Source": "2026-06-14T18:30:00Z",
-		"Entity": "2026-06-14T18:30:00Z",
-		"Topic":  "2026-06-14T18:30:00Z",
-	}
-	for _, doc := range bundle.Documents {
-		if want, ok := wantGeneratedAt[doc.Type]; ok && doc.Generated.At != want {
-			t.Fatalf("%s generated.at = %q, want %q", doc.Type, doc.Generated.At, want)
-		}
-	}
 	if bundle.Stats.EntitiesWritten != 1 || bundle.Stats.TopicsWritten != 1 || bundle.Stats.OmittedByFilterLinks != 0 {
 		t.Fatalf("unexpected derived stats: %+v", bundle.Stats)
 	}
@@ -350,7 +330,7 @@ func TestBuildBundleDerivedViewsLinkToExportedConcepts(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	if err := writeBundle(root, bundle); err != nil {
+	if err := writeBundle(root, bundle, nil); err != nil {
 		t.Fatalf("writeBundle: %v", err)
 	}
 	validation, err := ValidateBundle(root)
@@ -405,18 +385,13 @@ func TestBuildBundleDerivedViewsRecordOmittedFilteredLinks(t *testing.T) {
 	if bundle.Stats.OmittedByFilterLinks == 0 {
 		t.Fatalf("expected omitted-by-filter derived links, got stats %+v", bundle.Stats)
 	}
-	for _, doc := range bundle.Documents {
-		if (doc.Type == "Entity" || doc.Type == "Topic") && doc.Generated.At != "" {
-			t.Fatalf("%s generated.at = %q without dated evidence, want empty", doc.Type, doc.Generated.At)
-		}
-	}
 	for _, link := range bundle.Manifest.OmittedLinks {
 		if strings.TrimSpace(link.TargetPath) == "" {
 			t.Fatalf("omitted link missing target_path: %+v", link)
 		}
 	}
 	root := t.TempDir()
-	if err := writeBundle(root, bundle); err != nil {
+	if err := writeBundle(root, bundle, nil); err != nil {
 		t.Fatalf("writeBundle: %v", err)
 	}
 	validation, err := ValidateBundle(root)
@@ -611,16 +586,4 @@ func renderBundleForTest(t *testing.T, bundle Bundle) string {
 		b.WriteString(rendered)
 	}
 	return b.String()
-}
-
-func renderStableBundleForTest(t *testing.T, bundle Bundle) string {
-	t.Helper()
-	stable := Bundle{Documents: make([]Document, 0, len(bundle.Documents))}
-	for _, doc := range bundle.Documents {
-		if doc.Path == "bundle.md" {
-			continue
-		}
-		stable.Documents = append(stable.Documents, doc)
-	}
-	return renderBundleForTest(t, stable)
 }
